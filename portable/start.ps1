@@ -1,4 +1,7 @@
 ﻿param([switch]$Configure, [switch]$SeriesX, [switch]$Check, [switch]$CheckInput)
+# The WinForms toolbox reads both redirected child streams as UTF-8.
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$OutputEncoding=[Console]::OutputEncoding
 $ErrorActionPreference='Stop'
 $homeDir=$PSScriptRoot
 function Set-InputProfileEnvironment {
@@ -63,6 +66,8 @@ foreach($line in Get-Content -LiteralPath (Join-Path $homeDir 'options.ini') -En
 if($opt.frame_rate -notin 'default','30','40','60'){throw 'frame_rate 仅支持 default/30/40/60。'}
 if($opt.stream_budget -notmatch '^(default|[1-9][0-9]{0,6})$'){throw 'stream_budget 仅支持 default 或 MB 整数。'}
 Get-ChildItem Env:LARP_* | ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
+# Keep F1 borderless under DWM composition so the F6 desktop overlay can draw over it.
+$env:LARP_BORDERLESS_COMPOSED='1'
 Set-InputProfileEnvironment
 $env:LARP_CACHE_DIR=Join-Path $homeDir 'cache'
 $env:LARP_DATA_DIR=Join-Path $homeDir 'data'
@@ -76,11 +81,17 @@ $argv=@('run',('"'+$title+'"'),'--execute')
 if(!$SeriesX){$argv+=@('--console','series-s')}
 if($opt.stream_budget -ne 'default'){$argv+=@('--stream-budget',$opt.stream_budget)}
 $argv+=@('--','-skipToIIS')
+# Only claim native F1/F6 when the installed EXE matches the local HUD build.
+$nativeHud=$false
+try{
+ $nativeHud=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -in @('CA778198C8B1C3F764C9607558C8DD79CA7DC592EBD3C8CBBA45D4DC88C9B111','915E094ABA3DF87409DB72E982FA9174D62103D392601E5053B107D44FEAD8EE')
+}catch{}
+if($nativeHud){$env:LARP_NATIVE_HUD_KEYS='1'}
 $hud=Join-Path $homeDir 'hud.py'
 if(Test-Path -LiteralPath $hud -PathType Leaf){$env:LARP_PERSONAL_HUD='1'}
 $p=Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $homeDir -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $logs 'play.log') -RedirectStandardError (Join-Path $logs 'play.log.err')
 $null=$p.Handle
-if($env:LARP_PERSONAL_HUD -eq '1'){
+if(!$nativeHud -and $env:LARP_PERSONAL_HUD -eq '1'){
  try {
   $logForHud=Join-Path $logs 'play.log.err'
   $hudArgs=@(('"'+$hud+'"'),('"'+$logForHud+'"'),([string]$p.Id),'--exit-with-game')
@@ -88,12 +99,12 @@ if($env:LARP_PERSONAL_HUD -eq '1'){
  } catch { Write-Warning '性能 HUD 未能启动；仍可按 F9 使用性能面板。' }
 }
 $radio=Join-Path $homeDir 'RadioSub'
-if((Test-Path -LiteralPath "$radio\radio.py" -PathType Leaf) -and (Test-Path -LiteralPath "$env:LOCALAPPDATA\LARP\PortableSubtitles\GameSub-r2\prepare-ready.txt" -PathType Leaf)){
+if(Test-Path -LiteralPath "$radio\radio.py" -PathType Leaf){
  try{Start-Process -FilePath "$homeDir\python\pythonw.exe" -ArgumentList @(('"'+"$radio\radio.py"+'"'),([string]$p.Id)) -WorkingDirectory $radio -WindowStyle Hidden | Out-Null}catch{Write-Warning '字幕未启动，游戏照常运行。'}
 }
-Write-Host 'F1 全屏 | F4 字幕设置、F5 字幕开关（需先装字幕包） | F6 性能 HUD'
+Write-Host 'F1 全屏 | F2 字幕设置 | F4 Ghost 修改器 | F5 字幕开关 | F6 性能 HUD'
 Write-Host 'F7 切换第一/第三人称 | F8 键位提示（GTA5 键鼠模式）'
-Write-Host 'F9 性能面板 | F10 游戏设置'
+if($nativeHud){Write-Host 'F6 或 F9：游戏内性能面板 | F10 游戏设置'}else{Write-Host 'F9 原生性能面板 | F10 游戏设置'}
 $p.WaitForExit()
 Write-Host "游戏退出，状态码 $($p.ExitCode)。日志在 LARP\logs。"
 exit $p.ExitCode

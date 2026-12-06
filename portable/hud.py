@@ -113,6 +113,8 @@ u32.GetForegroundWindow.argtypes = []
 u32.GetForegroundWindow.restype = wt.HWND
 u32.GetAsyncKeyState.argtypes = [ctypes.c_int]
 u32.GetAsyncKeyState.restype = ctypes.c_short
+u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+u32.SetWindowPos.restype = wt.BOOL
 u32.GetDC.restype = ctypes.c_void_p
 u32.BeginPaint.restype = ctypes.c_void_p
 u32.DefWindowProcW.restype = LRESULT
@@ -711,6 +713,11 @@ class Panel:
         bg1 = bytes((0x14, 0x14, 0x14, BG_ALPHA))
         mv[:] = data.replace(bg0, bg1)
 
+    def raise_overlay(self):
+        # The game can become topmost on entering or reactivating borderless.
+        # Keep this click-through panel above it without stealing focus.
+        u32.SetWindowPos(self.hwnd, wt.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200)
+
     def present(self):
         """Push the DIB to the layered window with per-pixel alpha."""
         self.apply_alpha()
@@ -981,7 +988,7 @@ class Panel:
         try:
             keys.start()
         except OSError as exc:
-            print(f"F1/F6 unavailable, use Alt+Enter/F11: {exc}", file=sys.stderr)
+            print(f"Hotkey hook unavailable; using Alt+Enter and F6 key polling: {exc}", file=sys.stderr)
             keys = None
         while True:
             while u32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
@@ -996,7 +1003,7 @@ class Panel:
                 if keys.pop_hud_toggle() and focused:
                     visible = not visible
             else:
-                pressed = bool(u32.GetAsyncKeyState(0x7A) & 0x8000)
+                pressed = bool(u32.GetAsyncKeyState(0x75) & 0x8000)
                 if focused and pressed and not fallback_down:
                     visible = not visible
                 fallback_down = pressed
@@ -1005,11 +1012,13 @@ class Panel:
                 showing = show_now
                 u32.ShowWindow(self.hwnd, 4 if showing else 0)
                 if showing:
+                    self.raise_overlay()
                     self.draw()
             now = time.time()
             if now - self.tick >= self.interval:
                 self.tick = now
                 if showing:
+                    self.raise_overlay()
                     self.draw()
             time.sleep(0.012 if focused else 0.05)
 

@@ -26,6 +26,14 @@ def capture(pid, enabled, stop, state):
         logging.exception("GameSub r2 failed")
 
 
+NOTICE_STYLE = {"x": 0.32, "y": 0.055, "width": 0.36, "size": 25, "align": "center"}
+def caption_notice(enabled, failed=False):
+    if not enabled:
+        return "字幕已关闭", "#FFE1A8"
+    if failed:
+        return "字幕未能启动", "#FFADAD"
+    return "字幕已开启", "#B7F7DD"
+
 def overlay(pid, check=False):
     # Reuse the formal HUD's tested Windows declarations, not its frame loop.
     from hud import u32, g32, k32, WNDPROC, WNDCLASSEXW, PAINTSTRUCT, rgb
@@ -87,7 +95,7 @@ def overlay(pid, check=False):
     if not u32.RegisterClassExW(ct.byref(wc)):
         raise ct.WinError(ct.get_last_error())
     windows = {}
-    for lane in ("radio", "npc", "police"):
+    for lane in ("radio", "npc", "police", "notice"):
         hwnd=u32.CreateWindowExW(0x08000000|0x00080000|0x20|0x80|8,wc.lpszClassName,
             "Darner Radio Captions",0x80000000,0,0,10,10,None,None,inst,None)
         if not hwnd or not layer(hwnd,rgb(255,0,255),255,1):
@@ -98,6 +106,8 @@ def overlay(pid, check=False):
     if check:
         for hwnd in windows.values(): destroy(hwnd)
         g32.DeleteObject(brush); k32.CloseHandle(handle); print("overlay: Win32 windows OK"); return
+    from install_subtitles import location
+    ready_marker=location() / "prepare-ready.txt"
     enabled=threading.Event(); enabled.set()
     stop=threading.Event(); state={}
     def start_capture(flag, results):
@@ -109,19 +119,28 @@ def overlay(pid, check=False):
         cap=results.get("capture")
         if cap is not None and cap.poll() is None:
             cap.terminate()
-    thread=start_capture(stop,state)
+    thread=start_capture(stop,state) if ready_marker.is_file() else None
     from caption_layout import read as read_layout
     previous={}; pressed=False; settings_pressed=False; fonts={}; msg=w.MSG()
     layout=read_layout(ROOT); layout_check=0
+    hint_until=0.0
+    failed_state=None
     try:
         while wait(handle,0)==0x102:
             while u32.PeekMessageW(ct.byref(msg),None,0,0,1):
                 u32.TranslateMessage(ct.byref(msg)); u32.DispatchMessageW(ct.byref(msg))
             active=fg(); p=w.DWORD()
             has_focus=bool(active and owner(active,ct.byref(p)) and p.value==pid)
-            toggle=bool(has_focus and (u32.GetAsyncKeyState(0x74)&0x8000))
-            if toggle and not pressed:
-                if enabled.is_set():
+            toggle=bool(u32.GetAsyncKeyState(0x74)&0x8000)
+            now=time.monotonic()
+            if has_focus and toggle and not pressed and not ready_marker.is_file():
+                hint_until=now+2.2
+            elif has_focus and toggle and not pressed:
+                if thread is None:
+                    enabled.set()
+                    stop=threading.Event(); state={}
+                    thread=start_capture(stop,state)
+                elif enabled.is_set():
                     enabled.clear()
                     stop_capture(stop,state)
                     state={}
@@ -129,9 +148,14 @@ def overlay(pid, check=False):
                     enabled.set()
                     stop=threading.Event(); state={}
                     thread=start_capture(stop,state)
+                hint_until=now+2.2
                 logging.info("Radio subtitles %s","on" if enabled.is_set() else "off")
+            if thread is not None and ready_marker.is_file() and enabled.is_set() and not thread.is_alive() and not stop.is_set() and failed_state is not state:
+                failed_state=state
+                if has_focus:
+                    hint_until=now+2.2
             pressed=toggle
-            settings_key=bool(has_focus and (u32.GetAsyncKeyState(0x73)&0x8000))
+            settings_key=bool(has_focus and (u32.GetAsyncKeyState(0x71)&0x8000))
             if settings_key and not settings_pressed:
                 subprocess.Popen([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                     "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
@@ -148,12 +172,18 @@ def overlay(pid, check=False):
             if display and enabled.is_set() and has_focus:
                 snapshot=display.snapshot()
                 lines={name: " ".join(snapshot.get(name, "").split())[:260] for name in windows}
+            hint_color = None
+            if has_focus and now < hint_until:
+                if ready_marker.is_file():
+                    lines["notice"], hint_color = caption_notice(enabled.is_set(), failed_state is state)
+                else:
+                    lines["notice"], hint_color = "字幕包未安装", "#FFE1A8"
             r=w.RECT(); p0=w.POINT(0,0)
             available=bool(active and rect(active,ct.byref(r)) and toscreen(active,ct.byref(p0)))
             for lane, hwnd in windows.items():
                 line=lines[lane]
                 if line and available:
-                    spec=layout[lane]
+                    spec={**NOTICE_STYLE, "color": hint_color} if lane == "notice" else layout[lane]
                     fs=max(12,min(80,round(spec["size"]*r.bottom/1080)))
                     if lane not in fonts or fonts[lane][0]!=fs:
                         if lane in fonts: g32.DeleteObject(fonts[lane][1])
@@ -161,7 +191,7 @@ def overlay(pid, check=False):
                         fonts[lane]=(fs,font)
                         statuses[int(hwnd)]["font"]=font
                     width=max(1,min(r.right-1,round(r.right*spec["width"])))
-                    height=fs*4+18
+                    height=fs*2+16 if lane == "notice" else fs*4+18
                     x=p0.x+min(r.right-width,round(r.right*spec["x"]))
                     y=p0.y+max(0,min(r.bottom-height,round(r.bottom*spec["y"])))
                     geom=(x,y,width,height)
@@ -175,7 +205,8 @@ def overlay(pid, check=False):
             time.sleep(.04)
     finally:
         stop_capture(stop,state)
-        thread.join(2)
+        if thread is not None:
+            thread.join(2)
         for hwnd in windows.values(): destroy(hwnd)
         g32.DeleteObject(brush)
         for _, font in fonts.values(): g32.DeleteObject(font)
@@ -183,6 +214,8 @@ def overlay(pid, check=False):
 
 def main():
     if len(sys.argv)==2 and sys.argv[1]=="--overlay-check":
+        assert [caption_notice(*args)[0] for args in [(False,), (True,), (True, True)]] == [
+            "字幕已关闭", "字幕已开启", "字幕未能启动"]
         overlay(os.getpid(), check=True)
         return
     if len(sys.argv)==2:

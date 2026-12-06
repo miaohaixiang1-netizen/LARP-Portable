@@ -37,15 +37,21 @@ def fl(p): return not p.is_symlink() and not getattr(p.stat(follow_symlinks=Fals
 
 def export(dest):
     stopped()
+    if dest.suffix.casefold() != ".zip":
+        raise ValueError("导出文件名必须以 .zip 结尾。")
     if dest.exists(): raise ValueError("目标 ZIP 已存在。")
     dest.parent.mkdir(parents=True,exist_ok=True)
-    fd,n=tempfile.mkstemp(dir=dest.parent,prefix=".larp-",suffix=".tmp"); os.close(fd); tmp=Path(n)
     entries={}
-    try:
+    written=0
+    update_at=time.monotonic()+2
+    print("正在写入；等看到「导出完成」再关闭工具箱。缓存较大时需要等待。", flush=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent,prefix=".larp-export-") as pending:
+        tmp=Path(pending)/"writing.tmp"
         with zipfile.ZipFile(tmp,"w",compression=zipfile.ZIP_STORED,allowZip64=True) as z:
             for g in GROUPS:
                 p=ROOT/g
                 if not p.exists(): continue
+                label = "管线缓存" if g == CACHE[0] else "着色器缓存" if g == CACHE[1] else "存档和设置"
                 if any(not fl(a) for a in (p,*p.parents) if a!=ROOT and ROOT in a.parents): raise ValueError("来源路径含链接")
                 for directory,ds,fs in ([(p.parent,[],[p.name])] if p.is_file() else os.walk(p)):
                     base=Path(directory)
@@ -57,11 +63,20 @@ def export(dest):
                         name=safe(f.relative_to(ROOT).as_posix())
                         h=hashlib.sha256()
                         with f.open("rb") as source,z.open(name,"w",force_zip64=True) as target:
-                            while b:=source.read(1024**2): h.update(b);target.write(b)
+                            while b:=source.read(1024**2):
+                                h.update(b); target.write(b)
+                                written+=len(b)
+                                now=time.monotonic()
+                                if now >= update_at:
+                                    print(f"正在写入{label}：已处理 {written/1024**2:.0f} MiB。",flush=True)
+                                    update_at=now+2
                         entries[name]=h.hexdigest()
             z.writestr("LARP-migration.json",json.dumps({"format":"larp-zh-1","entries":entries,"hardware":hw()}))
-        os.rename(tmp,dest)
-    finally: tmp.unlink(missing_ok=True)
+        print("正在完成 ZIP，马上就好。",flush=True)
+        try:
+            os.rename(tmp,dest)
+        except PermissionError as exc:
+            raise PermissionError("无法保存 ZIP；请改选本地可写目录或关闭占用目标文件的程序后重试。") from exc
     print(f"导出完成：{dest}（{len(entries)} 个文件）")
 
 def plan(z):

@@ -82,7 +82,7 @@ def install(src, dst):
                 if not ready(root):
                     raise ValueError("字幕资源未准备完成，未启用。")
                 root.rename(dst)
-    print("字幕安装完成。重新启动游戏：F4 设置字幕，F5 开关。", flush=True)
+    print("字幕安装完成。重新启动游戏：F2 设置字幕，F5 开关。", flush=True)
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8",errors="replace")

@@ -23,6 +23,8 @@ sealed partial class Toolbox {
         new[]{"方向键 · 上","dpad_up","UP","dpadup"},new[]{"方向键 · 下","dpad_down","DOWN","dpaddown"},
         new[]{"方向键 · 左","dpad_left","LEFT","dpadleft"},new[]{"方向键 · 右","dpad_right","RIGHT","dpadright"}
     };
+    static readonly string[] KeyLabelsEn={"Move forward","Move backward","Move left","Move right","Sprint / A","Confirm / A","Jump / X","Reload / B","Back / B","Enter / exit vehicle (Y)","Interact","Weapon wheel (LB)","Cover (RB)","Crouch (LS)","Look behind (RS)","Switch camera","Pause menu","Map","Alternate aim (LT)","Alternate fire (RT)","D-pad up","D-pad down","D-pad left","D-pad right"};
+    static string KeyLabel(int i){return English?KeyLabelsEn[i]:KeysSpec[i][0];}
     static readonly string[] KeyChoices=MakeKeyChoices();
     static string[] MakeKeyChoices(){
         var o=new List<string>();foreach(char c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")o.Add(c.ToString());
@@ -31,7 +33,7 @@ sealed partial class Toolbox {
         return o.ToArray();
     }
     string InputLabel(){
-        switch(ReadProfile("input-profile.txt")){case "custom":return "自定义键鼠";case "gta5":return "GTA5 键鼠";default:return "手柄";}
+        switch(ReadProfile("input-profile.txt")){case "custom":return L("自定义键鼠","Custom keyboard and mouse");case "gta5":return L("GTA5 键鼠","GTA5 keyboard and mouse");default:return L("手柄","Controller");}
     }
     static Dictionary<string,string> ReadIni(string raw){
         var d=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
@@ -47,11 +49,11 @@ sealed partial class Toolbox {
     }
     static string NormalizeKeys(string raw){
         var keys=raw.ToUpperInvariant().Trim().Split(',');
-        if(keys.Length>3||keys.Length==0)throw new FormatException("每项可填 1–3 个键，用英文逗号隔开；不绑定用 NONE。");
+        if(keys.Length>3||keys.Length==0)throw new FormatException(L("每项可填 1–3 个键，用英文逗号隔开；不绑定用 NONE。","Enter 1–3 keys separated by commas. Use NONE to unbind."));
         for(int i=0;i<keys.Length;i++){
             keys[i]=keys[i].Trim();
-            if(Array.IndexOf(KeyChoices,keys[i])<0)throw new FormatException("不支持该键："+keys[i]+"。请从下拉列表选择。");
-            if(keys[i]=="NONE"&&keys.Length!=1)throw new FormatException("NONE 不能与其他键一起用。");
+            if(Array.IndexOf(KeyChoices,keys[i])<0)throw new FormatException(L("不支持该键：","Unsupported key: ")+keys[i]+L("。请从下拉列表选择。",". Choose a key from the list."));
+            if(keys[i]=="NONE"&&keys.Length!=1)throw new FormatException(L("NONE 不能与其他键一起用。","NONE cannot be combined with other keys."));
         }
         return String.Join(", ",keys);
     }
@@ -66,8 +68,8 @@ sealed partial class Toolbox {
             result.AppendLine(line);
         }
         for(int i=0;i<KeysSpec.Length;i++){
-            try{string normalized=NormalizeKeys(values[i]);if((i<4||i==18||i==19)&&normalized.IndexOf(',')>=0)throw new FormatException("此项只支持一个键。");result.AppendLine(KeysSpec[i][1]+" = "+normalized);}
-            catch(FormatException e){throw new FormatException(KeysSpec[i][0]+"："+e.Message);}
+            try{string normalized=NormalizeKeys(values[i]);if((i<4||i==18||i==19)&&normalized.IndexOf(',')>=0)throw new FormatException(L("此项只支持一个键。","This action accepts only one key."));result.AppendLine(KeysSpec[i][1]+" = "+normalized);}
+            catch(FormatException e){throw new FormatException(KeyLabel(i)+L("：",": ")+e.Message);}
         }
         result.AppendLine("sensitivity = "+sens.ToString("0.00",CultureInfo.InvariantCulture));
         result.AppendLine("invert_y = "+(invert?"1":"0"));
@@ -79,13 +81,13 @@ sealed partial class Toolbox {
         b.FlatAppearance.BorderColor=Color.FromArgb(65,90,98);return b;
     }
     void InputMode(){
-        using(var d=new Form{Text="键鼠 / 手柄",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(550,200),MinimumSize=new Size(535,215),BackColor=Bg,ForeColor=Ink,Font=Font}){
+        using(var d=new Form{Text=L("键鼠 / 手柄","Keyboard / Controller"),StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(550,200),MinimumSize=new Size(535,215),BackColor=Bg,ForeColor=Ink,Font=Font}){
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(14)};
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,35));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            layout.Controls.Add(Caption("当前模式： "+InputLabel(),Accent,11,FontStyle.Bold),0,0);
-            layout.Controls.Add(Caption("GTA5 与自定义互不覆盖，切回手柄也会保留自定义键位。",Muted,10),0,1);
+            layout.Controls.Add(Caption(L("当前模式： ","Current mode: ")+InputLabel(),Accent,11,FontStyle.Bold),0,0);
+            layout.Controls.Add(Caption(L("GTA5 与自定义互不覆盖，切回手柄也会保留自定义键位。","Switching presets or returning to a controller keeps your custom bindings."),Muted,10),0,1);
             var bar=new FlowLayoutPanel{Dock=DockStyle.Fill};
-            var gta=DialogButton("启用 GTA5 键鼠");var ctrl=DialogButton("切回手柄");var edit=DialogButton("编辑自定义…");
+            var gta=DialogButton(L("启用 GTA5 键鼠","Use GTA5 preset"));var ctrl=DialogButton(L("切回手柄","Use controller"));var edit=DialogButton(L("编辑自定义…","Edit custom…"));
             bar.Controls.AddRange(new Control[]{gta,ctrl,edit});layout.Controls.Add(bar,0,2);d.Controls.Add(layout);
             gta.Click+=(s,e)=>{Guard(()=>ChangeInput("gta5"));d.Close();};
             ctrl.Click+=(s,e)=>{Guard(()=>ChangeInput("controller"));d.Close();};
@@ -93,39 +95,39 @@ sealed partial class Toolbox {
             d.ShowDialog(this);
         }
     }
-    void ChangeInput(string name){ReplaceText("input-profile.txt",name,Encoding.ASCII);RefreshStatus();Say("已保存："+InputLabel()+"。下次启动生效。");}
+    void ChangeInput(string name){ReplaceText("input-profile.txt",name,Encoding.ASCII);RefreshStatus();Say(L("已保存：","Saved: ")+InputLabel()+L("。下次启动生效。",". Takes effect on next launch."));}
     bool EditCustom(IWin32Window owner){
         var path=FileIn(CustomFile); string raw=File.Exists(path)?File.ReadAllText(path):"";
         var current=ReadIni(raw);
         bool saved=false; string val; decimal existing=1m;
         if(current.TryGetValue("sensitivity",out val))decimal.TryParse(val,NumberStyles.Number,CultureInfo.InvariantCulture,out existing);
         existing=Math.Max(0.10m,Math.Min(5m,existing));
-        using(var d=new Form{Text="编辑自定义键鼠",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(730,610),
+        using(var d=new Form{Text=L("编辑自定义键鼠","Edit custom bindings"),StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(730,610),
             MinimumSize=new Size(650,540),BackColor=Bg,ForeColor=Ink,Font=Font}){
             var rows=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(14)};
             rows.RowStyles.Add(new RowStyle(SizeType.Absolute,39));rows.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             rows.RowStyles.Add(new RowStyle(SizeType.Absolute,48));rows.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
-            rows.Controls.Add(Caption("自定义键鼠  /  从 GTA5 默认键位开始，可逐项修改",Accent,12,FontStyle.Bold),0,0);
+            rows.Controls.Add(Caption(L("自定义键鼠  /  从 GTA5 默认键位开始，可逐项修改","Custom bindings / Starts from the GTA5 defaults"),Accent,12,FontStyle.Bold),0,0);
             var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=Surface};
             var grid=new TableLayoutPanel{Dock=DockStyle.Top,ColumnCount=2,AutoSize=true,Padding=new Padding(12)};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,55));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,45));
             var fields=new List<ComboBox>();
             for(int i=0;i<KeysSpec.Length;i++){
                 grid.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
-                grid.Controls.Add(Caption(KeysSpec[i][0],Ink,10),0,i);
+                grid.Controls.Add(Caption(KeyLabel(i),Ink,10),0,i);
                 var c=new ComboBox{Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDown,BackColor=Bg,ForeColor=Ink,FlatStyle=FlatStyle.Flat};
                 c.Items.AddRange(KeyChoices);c.Text=Existing(current,KeysSpec[i]);fields.Add(c);grid.Controls.Add(c,1,i);
             }
             scroll.Controls.Add(grid);rows.Controls.Add(scroll,0,1);
             var options=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(0,7,0,0),WrapContents=false};
             var se=new NumericUpDown{Width=74,DecimalPlaces=2,Increment=0.05m,Minimum=0.10m,Maximum=5m,Value=existing,BackColor=Surface,ForeColor=Ink};
-            var inv=new CheckBox{Text="反转垂直视角",AutoSize=true,ForeColor=Ink,Checked=current.TryGetValue("invert_y",out val)&&val=="1"};
-            var wheel=new CheckBox{Text="反转滚轮",AutoSize=true,ForeColor=Ink,Checked=current.TryGetValue("wheel_invert",out val)&&val=="1"};
-            options.Controls.AddRange(new Control[]{new Label{Text="鼠标灵敏度",AutoSize=true,ForeColor=Muted,Margin=new Padding(4,6,4,0)},se,inv,wheel});
+            var inv=new CheckBox{Text=L("反转垂直视角","Invert vertical look"),AutoSize=true,ForeColor=Ink,Checked=current.TryGetValue("invert_y",out val)&&val=="1"};
+            var wheel=new CheckBox{Text=L("反转滚轮","Invert scroll wheel"),AutoSize=true,ForeColor=Ink,Checked=current.TryGetValue("wheel_invert",out val)&&val=="1"};
+            options.Controls.AddRange(new Control[]{new Label{Text=L("鼠标灵敏度","Mouse sensitivity"),AutoSize=true,ForeColor=Muted,Margin=new Padding(4,6,4,0)},se,inv,wheel});
             rows.Controls.Add(options,0,2);
             var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
-            var ok=DialogButton("保存并启用");ok.BackColor=Accent;ok.ForeColor=Bg;
-            var reset=DialogButton("恢复默认键位");var cancel=DialogButton("取消");cancel.DialogResult=DialogResult.Cancel;
+            var ok=DialogButton(L("保存并启用","Save and enable"));ok.BackColor=Accent;ok.ForeColor=Bg;
+            var reset=DialogButton(L("恢复默认键位","Reset bindings"));var cancel=DialogButton(L("取消","Cancel"));cancel.DialogResult=DialogResult.Cancel;
             bar.Controls.AddRange(new Control[]{ok,cancel,reset});rows.Controls.Add(bar,0,3);
             reset.Click+=(s,e)=>{for(int i=0;i<fields.Count;i++)fields[i].Text=KeysSpec[i][2];se.Value=1m;inv.Checked=false;wheel.Checked=false;};
             ok.Click+=(s,e)=>{
@@ -133,7 +135,7 @@ sealed partial class Toolbox {
                     var keys=fields.ConvertAll<string>(c=>c.Text).ToArray();
                     string prepared=ComposeIni(raw,keys,se.Value,inv.Checked,wheel.Checked);
                     ReplaceText(CustomFile,prepared,new UTF8Encoding(false));ChangeInput("custom");saved=true;d.Close();
-                }catch(Exception err){MessageBox.Show(d,err.Message,"没有保存",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                }catch(Exception err){MessageBox.Show(d,err.Message,L("没有保存","Not saved"),MessageBoxButtons.OK,MessageBoxIcon.Warning);}
             };
             d.Controls.Add(rows);d.CancelButton=cancel;d.ShowDialog(owner);
         }

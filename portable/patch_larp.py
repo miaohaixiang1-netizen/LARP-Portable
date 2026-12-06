@@ -155,7 +155,24 @@ def main():
         print("Nothing to do: already fully patched.")
         return
 
-    if not os.path.isfile(backup):
+    if os.path.isfile(backup):
+        with open(backup, "rb") as f:
+            previous_backup = f.read()
+        if previous_backup != orig:
+            # Preserve a backup from a different build before making this
+            # build's pre-patch copy the default restoration target.
+            digest = hashlib.sha256(previous_backup).hexdigest()
+            archive = backup + "." + digest
+            if os.path.exists(archive):
+                with open(archive, "rb") as f:
+                    if f.read() != previous_backup:
+                        raise RuntimeError("Existing archived backup does not match")
+            else:
+                shutil.copy2(backup, archive)
+            print(f"[+] previous backup preserved: {archive}")
+            shutil.copy2(path, backup)
+            print(f"[+] current build backup saved: {backup}")
+    else:
         shutil.copy2(path, backup)
         print(f"[+] backup saved: {backup}")
     open(path, "wb").write(data)

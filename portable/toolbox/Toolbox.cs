@@ -14,17 +14,25 @@ sealed partial class Toolbox : Form {
     readonly TextBox log = new TextBox();
     readonly Label status = new Label();
     readonly Panel actions = new Panel();
-    bool busy;
+    bool busy, switchRequested;
+    string retainedLog;
+    Button languageButton;
+    static bool English;
+    static string L(string zh,string en){return English?en:zh;}
+    static bool ReadEnglish(string root){
+        try{return File.ReadAllText(Path.Combine(root,"LARP","toolbox-language.txt")).Trim()=="en";}
+        catch(IOException){return false;} catch(UnauthorizedAccessException){return false;}
+    }
     static readonly string[] Required = {
-        @"python\python.exe","start.ps1","migration.py","update_portable.py",
-        @"RadioSub\install_subtitles.py","nvidia-shader-heap.ps1"
+        "start.ps1","migration.py","update_portable.py",
+        "nvidia-shader-heap.ps1","options.ini","framegen-profile.ps1","input-profile.ps1", @"RadioSub\install_subtitles.py"
     };
     Toolbox(string dir) {
         root=dir; home=Path.Combine(root,"LARP");
         py=Path.Combine(home,@"python\python.exe");
         ps=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe");
 
-        Text="LARP · 便携工具箱"; Font=new Font("Microsoft YaHei UI",10);
+        Text=L("LARP · 便携工具箱","LARP · Portable Toolbox"); Font=new Font("Microsoft YaHei UI",10);
         StartPosition=FormStartPosition.CenterScreen; MinimumSize=new Size(780,735);
         Size=new Size(940,768); AutoScaleMode=AutoScaleMode.Font;
         BackColor=Bg; ForeColor=Ink; Icon=SystemIcons.Application;
@@ -38,12 +46,23 @@ sealed partial class Toolbox : Form {
         hero.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,168));
         foreach(int h in new[]{21,43,24})hero.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         var eyebrow=Caption("LARP  /  WINDOWS",Accent,9,FontStyle.Bold);
-        var head=Caption("便携工具箱",Ink,25,FontStyle.Bold);
-        var sub=Caption("从启动游戏到迁移存档，一个窗口就够了。",Muted,10);
+        var head=Caption(L("便携工具箱","Portable Toolbox"),Ink,25,FontStyle.Bold);
+        var sub=Caption(L("从启动游戏到迁移存档，一个窗口就够了。","Start the game or move saves and settings from one window."),Muted,10);
         hero.Controls.Add(eyebrow,0,0); hero.Controls.Add(head,0,1); hero.Controls.Add(sub,0,2);
-        var badge=Caption(" NVIDIA  ·  便携版 ",Accent,10,FontStyle.Bold);
+        var badge=Caption(L(" NVIDIA  ·  便携版 "," NVIDIA · PORTABLE "),Accent,10,FontStyle.Bold);
         badge.BackColor=Color.FromArgb(32,49,52); badge.TextAlign=ContentAlignment.MiddleCenter;
         badge.Margin=new Padding(15,5,0,5); hero.Controls.Add(badge,1,1);
+        languageButton=new Button{Text=English?"简体中文":"English",Dock=DockStyle.Fill,
+            Margin=new Padding(15,2,0,1),Padding=new Padding(0),FlatStyle=FlatStyle.Flat,
+            BackColor=Surface,ForeColor=Accent,Font=new Font("Microsoft YaHei UI",8)};
+        languageButton.FlatAppearance.BorderColor=Color.FromArgb(56,76,88);
+        languageButton.Click+=(s,e)=>{
+            if(busy)return;
+            try{ File.WriteAllText(Path.Combine(root,"LARP","toolbox-language.txt"),English?"zh-Hans":"en",Encoding.ASCII); }
+            catch(IOException){} catch(UnauthorizedAccessException){}
+            retainedLog=log.Text; switchRequested=true; Close();
+        };
+        hero.Controls.Add(languageButton,1,2);
         top.Controls.Add(hero,0,0);
         status.AutoEllipsis=true; status.Dock=DockStyle.Fill; status.TextAlign=ContentAlignment.MiddleLeft;
         status.Padding=new Padding(12,0,6,0); status.Margin=new Padding(0,3,0,5);
@@ -55,31 +74,32 @@ sealed partial class Toolbox : Form {
         for(int i=0;i<3;i++)grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/3));
         foreach(int h in new[]{28,61,28,61,28,61,61,61})grid.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         actions.Controls.Add(grid);
-        Section(grid,0,"01    启动游戏");
-        Section(grid,2,"02    控制与画面");
-        Section(grid,4,"03    文件与维护");
-        Add(grid,0,"启动 Series S\n推荐：6–12 GB 显存",()=>Launch(false));
-        Add(grid,1,"启动 Series X\n推荐：16 GB 或以上",()=>Launch(true));
-        Add(grid,2,"设置游戏目录\n选择游戏本体文件夹",Configure);
-        Add(grid,3,"键鼠 / 手柄\nGTA5 / 自定义预设",InputMode);
-        Add(grid,4,"帧生成预设\nDLSS / FSR / MVFG",FrameMode);
-        Add(grid,5,"NVIDIA 着色器堆\n查看或修改驱动配置",()=>DriverMenu());
-        Add(grid,6,"导出迁移包\n存档、设置与缓存",Export);
-        Add(grid,7,"导入存档\n选择或拖入 ZIP",()=>Choose("导入存档","ZIP 文件|*.zip",Import),Import);
-        Add(grid,8,"更新 LARP\n选择或拖入 EXE",()=>Choose("选择已解压的 LARP EXE","LARP EXE|*.exe",Update),Update);
-        Add(grid,9,"安装字幕包\n选择或拖入原始 ZIP",()=>Choose("选择字幕包原始 ZIP","ZIP 文件|*.zip",Subtitles),Subtitles);
-        Add(grid,10,"使用说明 / 字幕下载\n在工具箱内查看",ShowGuide);
-        Add(grid,11,"补运行库 DLL\n选择或拖入原版 larp2.zip",()=>Choose("选择原版 larp2.zip","ZIP 文件|*.zip",RuntimeZip),RuntimeZip);
-        Add(grid,12,"安装豪华版补丁\n一键安装 DLC 补丁",InstallDlc);
-        top.Controls.Add(Caption("操作记录",Ink,10,FontStyle.Bold),0,3);
+        Section(grid,0,L("01    启动游戏","01    LAUNCH"));
+        Section(grid,2,L("02    控制与画面","02    INPUT & DISPLAY"));
+        Section(grid,4,L("03    文件与维护","03    FILES & MAINTENANCE"));
+        Add(grid,0,L("启动 Series S\n推荐：6–12 GB 显存","Launch Series S\nSuggested: 6–12 GB VRAM"),()=>Launch(false));
+        Add(grid,1,L("启动 Series X\n推荐：16 GB 或以上","Launch Series X\nSuggested: 16 GB+ VRAM"),()=>Launch(true));
+        Add(grid,2,L("设置游戏目录\n选择游戏本体文件夹","Set game folder\nChoose the game directory"),Configure);
+        Add(grid,3,L("键鼠 / 手柄\nGTA5 / 自定义预设","Input mode\nGTA5 / Custom / Controller"),InputMode);
+        Add(grid,4,L("帧生成预设\nDLSS / FSR / MVFG","Frame generation\nDLSS / FSR / MVFG"),FrameMode);
+        Add(grid,5,L("NVIDIA 着色器堆\n查看或修改驱动配置","NVIDIA shader heap\nView or edit driver settings"),()=>DriverMenu());
+        Add(grid,6,L("导出迁移包\n存档、设置与缓存","Export migration ZIP\nSaves, settings & cache"),Export);
+        Add(grid,7,L("导入迁移包\n选择或拖入 ZIP","Import migration ZIP\nSelect or drop a ZIP"),()=>Choose(L("导入迁移包","Import migration ZIP"),L("ZIP 文件|*.zip","ZIP files|*.zip"),Import),Import);
+        Add(grid,8,L("更新 LARP\n选择或拖入 EXE","Update LARP\nSelect or drop an EXE"),()=>Choose(L("选择已解压的 LARP EXE","Choose an extracted LARP EXE"),"LARP EXE|*.exe",Update),Update);
+        Add(grid,9,L("安装字幕包\n选择或拖入原始 ZIP","Install subtitles\nSelect or drop the original ZIP"),()=>Choose(L("选择字幕包原始 ZIP","Choose the original subtitle ZIP"),L("ZIP 文件|*.zip","ZIP files|*.zip"),Subtitles),Subtitles);
+        Add(grid,10,L("使用说明 / 字幕说明\n在工具箱内查看","Guide / Subtitles\nRead in the toolbox"),ShowGuide);
+        Add(grid,11,L("补运行库 DLL\n选择或拖入原版 larp2.zip","Repair runtime DLLs\nSelect or drop original larp2.zip"),()=>Choose(L("选择原版 larp2.zip","Choose the original larp2.zip"),L("ZIP 文件|*.zip","ZIP files|*.zip"),RuntimeZip),RuntimeZip);
+        Add(grid,12,L("安装豪华版补丁\n一键安装 DLC 补丁","Install deluxe patch\nInstall DLC patch"),InstallDlc);
+        Add(grid,13,TrainerLabel(),ToggleTrainer);
+        top.Controls.Add(Caption(L("操作记录","Operation log"),Ink,10,FontStyle.Bold),0,3);
         log.Dock=DockStyle.Fill; log.Multiline=true; log.ReadOnly=true; log.ScrollBars=ScrollBars.Vertical;
         log.Font=new Font("Microsoft YaHei UI",9); log.BackColor=Color.FromArgb(17,24,30);
         log.ForeColor=Ink; log.BorderStyle=BorderStyle.FixedSingle; log.Margin=new Padding(0,1,0,3);
         top.Controls.Add(log,0,4);
-        var footer=Caption("离线工具箱   ·   不自动更新   ·   导入前会备份旧档",Muted,9);
+        var footer=Caption(L("离线工具箱   ·   不自动更新   ·   导入前会备份旧档","Offline toolbox  ·  No auto-updates  ·  Existing data backed up before import"),Muted,9);
         top.Controls.Add(footer,0,5);
-        FormClosing+=(s,e)=>{if(busy){e.Cancel=true; Say("有任务尚未完成，请等任务结束。");}};
-        RefreshStatus(); Say("准备就绪。请选择上方功能。");
+        FormClosing+=(s,e)=>{if(busy){e.Cancel=true; Say(L("有任务尚未完成，请等任务结束。","A task is still running. Please wait for it to finish."));}};
+        RefreshStatus(); Say(L("准备就绪。请选择上方功能。","Ready. Choose an action above."));
     }
     static readonly Color Bg=Color.FromArgb(13,19,24), Surface=Color.FromArgb(26,37,47),
         Ink=Color.FromArgb(238,246,249), Muted=Color.FromArgb(165,189,200), Accent=Color.FromArgb(110,226,201);
@@ -108,8 +128,8 @@ sealed partial class Toolbox : Form {
     string GameDir() {var p=FileIn("game-dir.txt");return File.Exists(p)?File.ReadAllText(p).Trim():"";}
     bool GameReady(){var d=GameDir();return d.Length>0&&File.Exists(Path.Combine(d,"game_scarlett_master.exe"));}
     void RefreshStatus(){
-        string current=GameReady()?GameDir():"未设置或路径无效";
-        status.Text="游戏目录  /  "+current+"      |      输入  /  "+InputLabel();
+        string current=GameReady()?GameDir():L("未设置或路径无效","Not set or invalid path");
+        status.Text=L("游戏目录  /  ","Game folder  /  ")+current+L("      |      输入  /  ","      |      Input  /  ")+InputLabel();
     }
     string ReadProfile(string fn){var p=FileIn(fn);return File.Exists(p)?File.ReadAllText(p).Trim():"";}
     void Add(TableLayoutPanel panel,int n,string title,Action click,Action<string> drop=null,TableLayoutPanel footer=null){
@@ -119,7 +139,7 @@ sealed partial class Toolbox : Form {
             BackColor=primary?Accent:Surface,ForeColor=primary?Color.FromArgb(14,39,37):Ink,
             TextAlign=ContentAlignment.MiddleLeft,
             Padding=new Padding(11,0,0,0),
-            Font=new Font("Microsoft YaHei UI",10,primary?FontStyle.Bold:FontStyle.Regular)};
+            Font=new Font("Microsoft YaHei UI",English?9:10,primary?FontStyle.Bold:FontStyle.Regular)};
         b.FlatAppearance.BorderColor=primary?Accent:Color.FromArgb(56,76,88);
         b.FlatAppearance.MouseOverBackColor=primary?Color.FromArgb(146,243,219):Color.FromArgb(37,57,68);
         b.FlatAppearance.MouseDownBackColor=primary?Color.FromArgb(94,204,179):Color.FromArgb(42,67,79);
@@ -129,7 +149,7 @@ sealed partial class Toolbox : Form {
             b.DragEnter+=(s,e)=>{if(!busy&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
             b.DragDrop+=(s,e)=>Guard(()=>{
                 var files=e.Data.GetData(DataFormats.FileDrop) as string[];
-                if(files==null||files.Length!=1)throw new ArgumentException("一次只能拖入一个文件。");
+                if(files==null||files.Length!=1)throw new ArgumentException(L("一次只能拖入一个文件。","Drop one file at a time."));
                 drop(files[0]);
             });
         }
@@ -140,15 +160,15 @@ sealed partial class Toolbox : Form {
     void Post(string s){if(IsHandleCreated&&!IsDisposed)BeginInvoke((Action)(()=>Say(s)));}
     void Guard(Action a){
         if(busy)return;
-        try{a();}catch(Exception ex){Say("未完成："+ex.Message);}
+        try{a();}catch(Exception ex){Say(L("未完成：","Not completed: ")+ex.Message);}
     }
     bool Confirm(string s){return MessageBox.Show(this,s,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
     void Configure(){
-        using(var d=new FolderBrowserDialog{Description="选择含 game_scarlett_master.exe 的游戏文件夹",ShowNewFolderButton=false}) {
+        using(var d=new FolderBrowserDialog{Description=L("选择含 game_scarlett_master.exe 的游戏文件夹","Choose the game folder containing game_scarlett_master.exe"),ShowNewFolderButton=false}) {
             if(d.ShowDialog(this)!=DialogResult.OK)return;
             var p=Path.GetFullPath(d.SelectedPath);
-            if(!File.Exists(Path.Combine(p,"game_scarlett_master.exe")))throw new IOException("所选目录没有 game_scarlett_master.exe。");
-            ReplaceText("game-dir.txt",p,new UTF8Encoding(true)); RefreshStatus(); Say("已保存游戏目录。");
+            if(!File.Exists(Path.Combine(p,"game_scarlett_master.exe")))throw new IOException(L("所选目录没有 game_scarlett_master.exe。","The selected folder does not contain game_scarlett_master.exe."));
+            ReplaceText("game-dir.txt",p,new UTF8Encoding(true)); RefreshStatus(); Say(L("已保存游戏目录。","Game folder saved."));
         }
     }
     void ReplaceText(string name,string value,Encoding enc){
@@ -162,42 +182,68 @@ sealed partial class Toolbox : Form {
         using(var d=new Form{Text=title,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(430,130),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Bg,ForeColor=Ink}){
             var c=new ComboBox{Left=16,Top=18,Width=396,DropDownStyle=ComboBoxStyle.DropDownList,BackColor=Surface,ForeColor=Ink,FlatStyle=FlatStyle.Flat};
             c.Items.AddRange(names);c.SelectedIndex=Math.Max(0,Array.IndexOf(keys,ReadProfile(file)));
-            var ok=new Button{Text="保存",DialogResult=DialogResult.OK,Left=234,Top=70,Width=86};
-            var cancel=new Button{Text="取消",DialogResult=DialogResult.Cancel,Left=326,Top=70,Width=86};
+            var ok=new Button{Text=L("保存","Save"),DialogResult=DialogResult.OK,Left=234,Top=70,Width=86};
+            var cancel=new Button{Text=L("取消","Cancel"),DialogResult=DialogResult.Cancel,Left=326,Top=70,Width=86};
             d.Controls.AddRange(new Control[]{c,ok,cancel});d.AcceptButton=ok;d.CancelButton=cancel;
             if(d.ShowDialog(this)==DialogResult.OK) {
                 ReplaceText(file,keys[c.SelectedIndex],Encoding.ASCII);
-                RefreshStatus();Say("已保存："+c.SelectedItem+"。下次启动生效。");
+                RefreshStatus();Say(L("已保存：","Saved: ")+c.SelectedItem+L("。下次启动生效。",". Takes effect on next launch."));
             }
         }
     }
-    void FrameMode(){PickMode("帧生成预设","framegen-profile.txt",new[]{"使用 F10 设置","DLSS 2 倍","FSR 2 倍","MVFG 3 倍（FSR 超分）","关闭帧生成"},new[]{"default","dlss2","fsr2","mvfg3","off"});}
+    void FrameMode(){PickMode(L("帧生成预设","Frame generation preset"),"framegen-profile.txt",new[]{L("使用 F10 设置","Use F10 settings"),L("DLSS 2 倍","DLSS 2×"),L("FSR 2 倍","FSR 2×"),L("MVFG 3 倍（FSR 超分）","MVFG 3× (FSR upscaling)"),L("关闭帧生成","Disable frame generation")},new[]{"default","dlss2","fsr2","mvfg3","off"});}
 
+    const string EnglishGuide=@"LARP Portable Edition | Windows NVIDIA
+
+GET STARTED
+1. Fully extract the package and run the toolbox beside the LARP folder. Click English or 简体中文 at the top right to switch the toolbox language. This does not change the game menus, subtitles, or messages printed by external scripts.
+2. Set the folder of your own game installation containing game_scarlett_master.exe. Start with Series S on 6–12 GB of VRAM; Series X may suit 16 GB or more. The first run needs shader pre-warming. AMD and Intel GPUs require a compatible release.
+3. F1 toggles borderless fullscreen. F6 or F9 opens the performance panel in the included local build; it is off by default. If you switch to the unmodified upstream EXE, use F9. F10 opens game settings.
+
+INPUT AND DISPLAY
+Choose a GTA5 preset, controller, or custom keyboard and mouse layout. In the GTA5 preset, the controller's Y action maps to F. Edit Custom lets you change bindings, mouse sensitivity, vertical look and scroll directions. Enter NONE to unbind a key. Custom bindings are kept when switching modes and apply on the next start. Some game prompts may still show controller icons.
+Frame generation depends on your graphics hardware and LARP build. Preset changes take effect on the next start. The performance panel's frame-generation rate is the rate frames are submitted, not the display refresh rate.
+
+MIGRATION AND UPDATES
+Close the game and stop pre-warming. In the old toolbox choose Export migration ZIP. In the new toolbox choose Import migration ZIP and select or drop the ZIP. The importer backs up data it replaces. Incompatible pipeline caches are skipped; other matching data is still restored.
+Update LARP replaces only a trusted, compatible EXE. It does not replace shaders or runtimes; use a separate matching full package for a different branch. Repair runtime DLLs accepts the expected original larp2.zip and does not update LARP.
+The NVIDIA shader heap is an optional driver setting, not a texture budget; confirm before changing it.
+
+SUBTITLES
+Download the original author's ZIP and leave it compressed:
+https://pan.quark.cn/s/fa800162560c?pwd=69Lf
+Extraction code: 69Lf
+File: GameSub-2.2.2-2.2.4-完整包-含数据库-20261206-r2.zip (about 2.46 GB).
+Exit the game, then select or drop the ZIP on Install subtitles. The installer checks the original archive; allow about 10 GB free for setup. Subtitle data is stored separately in the local profile and is not bundled.
+Restart the game after installation. Subtitles are on by default. Use F2 for subtitle position, font size, alignment and timing, or F5 to toggle subtitles and view the confirmation. The pack covers supported radio, lyrics, NPC and police audio.
+
+Credit: liusihang / Veyra LocalizationPlus (subtitles), LARP contributors (runtime), 喵喵 (portable package).
+";
     void ShowGuide(){
         var file=Path.Combine(root,"使用说明.txt");
-        if(!File.Exists(file))throw new FileNotFoundException("缺少使用说明.txt，请完整解压便携包。");
-        var body=File.ReadAllText(file,Encoding.UTF8);
-        using(var dialog=new Form{Text="使用说明 / 字幕下载",ClientSize=new Size(752,600),MinimumSize=new Size(650,450),
+        if(!File.Exists(file))throw new FileNotFoundException(L("缺少使用说明.txt，请完整解压便携包。","The guide is missing. Extract the complete portable package."));
+        var body=English?EnglishGuide:File.ReadAllText(file,Encoding.UTF8);
+        using(var dialog=new Form{Text=L("使用说明 / 字幕说明","Guide / Subtitles"),ClientSize=new Size(752,600),MinimumSize=new Size(650,450),
             StartPosition=FormStartPosition.CenterParent,BackColor=Bg,ForeColor=Ink,Font=Font}){
             var pane=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(16)};
             pane.RowStyles.Add(new RowStyle(SizeType.Absolute,40));pane.RowStyles.Add(new RowStyle(SizeType.Percent,100));pane.RowStyles.Add(new RowStyle(SizeType.Absolute,49));
-            pane.Controls.Add(Caption("使用说明   /   字幕下载",Accent,14,FontStyle.Bold),0,0);
+            pane.Controls.Add(Caption(L("使用说明   /   字幕说明","Guide / Subtitles"),Accent,14,FontStyle.Bold),0,0);
             var content=new RichTextBox{Dock=DockStyle.Fill,Text=body,ReadOnly=true,DetectUrls=false,BackColor=Surface,ForeColor=Ink,
                 Font=new Font("Microsoft YaHei UI",10),BorderStyle=BorderStyle.None,WordWrap=true,ScrollBars=RichTextBoxScrollBars.Vertical};
             pane.Controls.Add(content,0,1);
             var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,Padding=new Padding(0,5,0,0)};
-            var first=DialogButton("回到开头");var captions=DialogButton("跳到字幕章节");var copy=DialogButton("复制链接和提取码");var done=DialogButton("关闭");
+            var first=DialogButton(L("回到开头","Back to top"));var captions=DialogButton(L("跳到字幕章节","Go to subtitles"));var copy=DialogButton(L("复制链接和提取码","Copy link & code"));var done=DialogButton(L("关闭","Close"));
             first.Click+=(s,e)=>{content.Focus();content.Select(0,0);content.ScrollToCaret();};
             captions.Click+=(s,e)=>{
-                int at=content.Text.IndexOf("字幕下载与安装",StringComparison.Ordinal);
+                int at=content.Text.IndexOf(L("字幕下载与安装","SUBTITLES"),StringComparison.Ordinal);
                 if(at>=0){content.Focus();content.Select(at,0);content.ScrollToCaret();}
             };
             var url=System.Text.RegularExpressions.Regex.Match(body,@"https://pan\.quark\.cn/[^\s]+");
-            var pwd=System.Text.RegularExpressions.Regex.Match(body,@"提取码：([a-zA-Z0-9]+)");
+            var pwd=System.Text.RegularExpressions.Regex.Match(body,L(@"提取码：([a-zA-Z0-9]+)",@"Extraction code: ([a-zA-Z0-9]+)"));
             copy.Enabled=url.Success&&pwd.Success;
             copy.Click+=(s,e)=>{
-                try{Clipboard.SetText(url.Value+"\r\n提取码："+pwd.Groups[1].Value);copy.Text="已复制";}
-                catch(System.Runtime.InteropServices.ExternalException){copy.Text="剪贴板暂不可用";}
+                try{Clipboard.SetText(url.Value+"\r\n"+L("提取码：","Extraction code: ")+pwd.Groups[1].Value);copy.Text=L("已复制","Copied");}
+                catch(System.Runtime.InteropServices.ExternalException){copy.Text=L("剪贴板正忙","Clipboard busy");}
             };
             done.DialogResult=DialogResult.OK;bar.Controls.AddRange(new Control[]{first,captions,copy,done});
             pane.Controls.Add(bar,0,2); dialog.Controls.Add(pane);dialog.CancelButton=done;
@@ -209,16 +255,16 @@ sealed partial class Toolbox : Form {
         if(!GameReady()){Configure();if(!GameReady())return;}
         var a=new List<string>{"-NoProfile","-ExecutionPolicy","Bypass","-File",FileIn("start.ps1")};
         if(x)a.Add("-SeriesX");
-        Run(x?"启动 Series X":"启动 Series S",ps,a.ToArray(),null);
+        Run(x?L("启动 Series X","Launch Series X"):L("启动 Series S","Launch Series S"),ps,a.ToArray(),null);
     }
     void DriverMenu(){
-        if(!Confirm("打开 NVIDIA 驱动设置窗口？这里只打开菜单；写入前仍会要求确认，可能需要管理员权限。"))return;
+        if(!Confirm(L("打开 NVIDIA 驱动设置窗口？这里只打开菜单；写入前仍会要求确认，可能需要管理员权限。","Open the NVIDIA driver settings menu? Applying a change still requires confirmation and may need administrator access.")))return;
         Process.Start(new ProcessStartInfo(ps,Args(new[]{"-NoProfile","-NoExit","-ExecutionPolicy","Bypass","-File",FileIn("nvidia-shader-heap.ps1")})){UseShellExecute=true,WorkingDirectory=home});
-        Say("已打开 NVIDIA 着色器堆菜单。");
+        Say(L("已打开 NVIDIA 着色器堆菜单。","Opened the NVIDIA shader heap menu."));
     }
     static string SelectFile(string path,string extension){
         var p=Path.GetFullPath(path);
-        if(!File.Exists(p)||!String.Equals(Path.GetExtension(p),extension,StringComparison.OrdinalIgnoreCase))throw new IOException("请选择有效的 "+extension+" 文件。");
+        if(!File.Exists(p)||!String.Equals(Path.GetExtension(p),extension,StringComparison.OrdinalIgnoreCase))throw new IOException(L("请选择有效的 ","Choose a valid ")+extension+L(" 文件。"," file."));
         return p;
     }
     void Choose(string title,string types,Action<string> action){
@@ -227,41 +273,69 @@ sealed partial class Toolbox : Form {
         }
     }
     void Export(){
-        using(var d=new SaveFileDialog{Filter="ZIP 文件|*.zip",AddExtension=true,DefaultExt="zip",FileName="LARP-迁移-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip",OverwritePrompt=true}){
+        using(var d=new SaveFileDialog{Filter=L("ZIP 文件|*.zip","ZIP files|*.zip"),AddExtension=true,DefaultExt="zip",FileName=L("LARP-迁移-","LARP-migration-")+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip",OverwritePrompt=true}){
             if(d.ShowDialog(this)!=DialogResult.OK)return;
-            if(File.Exists(d.FileName))throw new IOException("为保留原备份，请换一个文件名。");
-            RunPy("导出存档 / 设置 / 缓存","migration.py",null,"export",d.FileName);
+            if(File.Exists(d.FileName))throw new IOException(L("为保留原备份，请换一个文件名。","Choose a new file name to keep the existing backup."));
+            RunPy(L("导出存档 / 设置 / 缓存","Export saves / settings / cache"),"migration.py",null,"export",d.FileName);
         }
     }
     void Import(string p){
         p=SelectFile(p,".zip");
-        if(Confirm("导入会替换目标包内有匹配项的整组数据，原数据会先备份。请确认已退出游戏和预热。继续？"))
-            RunPy("导入存档","migration.py","YES","import",p);
+        if(Confirm(L("导入会替换目标包内有匹配项的整组数据，原数据会先备份。请确认已退出游戏和预热。继续？","Import replaces each matching data group after backing it up. Close the game and stop pre-warming before continuing. Continue?")))
+            RunPy(L("导入迁移包","Import migration ZIP"),"migration.py","YES","import",p);
     }
     void Update(string p){
         p=SelectFile(p,".exe");
-        if(Confirm("只换 LARP EXE，不换着色器或运行库。只选可信、与本底包匹配的版本。游戏已退出并继续？"))
-            RunPy("更新 LARP EXE","update_portable.py",p);
+        if(Confirm(L("只换 LARP EXE，不换着色器或运行库。只选可信、与本底包匹配的版本。游戏已退出并继续？","This replaces only the LARP EXE, not shaders or runtime files. Choose a trusted, compatible build and exit the game first. Continue?")))
+            RunPy(L("更新 LARP EXE","Update LARP EXE"),"update_portable.py",p);
+    }
+    string TrainerLabel(){
+        bool on=File.Exists(FileIn(@"mods\ghst-trainer.dll"));
+        bool off=File.Exists(FileIn(@"mods\ghst-trainer.dll.disabled"));
+        if(on==off)return L("Ghost 修改器\n状态异常，请检查文件","Ghost trainer\nCheck trainer files");
+        return on ? L("Ghost 修改器：已开启\n点击关闭","Ghost trainer: ON\nClick to disable")
+                  : L("Ghost 修改器：已关闭\n点击开启","Ghost trainer: OFF\nClick to enable");
+    }
+    void ToggleTrainer(){
+        var running=Process.GetProcessesByName("larp");
+        try{if(running.Length>0)throw new IOException(L("请先退出 LARP 和游戏，再切换修改器。","Exit LARP and the game before changing the trainer."));}
+        finally{foreach(var p in running)p.Dispose();}
+        var enabled=FileIn(@"mods\ghst-trainer.dll");
+        var disabled=enabled+".disabled";
+        bool on=File.Exists(enabled), off=File.Exists(disabled);
+        if(on==off)throw new IOException(L("修改器文件缺失或存在两份，请检查 LARP\\mods。","Trainer file missing or duplicated; check LARP\\mods."));
+        if(on){
+            var binCopy=FileIn(@"bin\mods\ghst-trainer.dll");
+            var globalCopy=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"larp\mods\ghst-trainer.dll");
+            if(File.Exists(binCopy)||File.Exists(globalCopy))throw new IOException(L("其他位置还有 Ghost 修改器，关闭前请先处理该副本：","Another Ghost trainer exists; remove or disable that copy first: ")+(File.Exists(binCopy)?binCopy:globalCopy));
+        }
+        File.Move(on?enabled:disabled,on?disabled:enabled);
+        buttons[13].Text=TrainerLabel();
+        Say(on?L("Ghost 修改器已关闭，下次启动生效。","Ghost trainer disabled for the next launch."):
+               L("Ghost 修改器已开启，下次启动生效。","Ghost trainer enabled for the next launch."));
     }
     void InstallDlc(){
-        if(Process.GetProcessesByName("larp").Length>0)throw new IOException("请先关闭 LARP 和游戏，再安装补丁。");
+        var processes=Process.GetProcessesByName("larp");
+        try { if(processes.Length>0)throw new IOException(L("请先关闭 LARP 和游戏，再安装补丁。","Close LARP and the game before installing the patch.")); }
+        finally { foreach(var process in processes)process.Dispose(); }
         var target=FileIn(@"bin\larp.exe");
-        if(!File.Exists(target))throw new FileNotFoundException("未找到 LARP 运行程序。");
-        if(!File.Exists(FileIn("patch_larp.py")))throw new FileNotFoundException("未找到豪华版补丁脚本。");
-        RunPy("安装豪华版补丁","patch_larp.py",null,target);
+        if(!File.Exists(target))throw new FileNotFoundException(L("未找到 LARP 运行程序。","LARP executable not found."));
+        if(!File.Exists(FileIn("patch_larp.py")))throw new FileNotFoundException(L("未找到豪华版补丁脚本。","Deluxe patch script not found."));
+        RunPy(L("安装豪华版补丁","Install deluxe patch"),"patch_larp.py",null,target);
     }
-    void Subtitles(string p){RunPy("安装字幕","RadioSub\\install_subtitles.py",null,SelectFile(p,".zip"));}
+    void Subtitles(string p){RunPy(L("安装字幕","Install subtitles"),"RadioSub\\install_subtitles.py",null,SelectFile(p,".zip"));}
     void RuntimeZip(string p){
         p=SelectFile(p,".zip");
-        if(Confirm("只接受预期的原版 larp2.zip，修复会更换包内运行库。继续？"))
-            RunPy("修复运行库","migration.py",null,"runtime",p);
+        if(Confirm(L("只接受预期的原版 larp2.zip，修复会更换包内运行库。继续？","Repair replaces the bundled runtime files and accepts only the expected original larp2.zip. Continue?")))
+            RunPy(L("修复运行库","Repair runtime"),"migration.py",null,"runtime",p);
     }
     void RunPy(string label,string script,string input,params string[] values){
+        if(!File.Exists(py))throw new FileNotFoundException(L("缺少 LARP\\python\\python.exe，请按说明准备 Python。","LARP\\python\\python.exe is missing. Follow the Python setup in the guide."));
         var a=new List<string>{"-B","-X","utf8",FileIn(script)};a.AddRange(values);Run(label,py,a.ToArray(),input);
     }
     async void Run(string label,string exe,string[] values,string input){
-        busy=true; foreach(var b in buttons)b.Enabled=false;
-        Say("开始："+label);
+        busy=true; languageButton.Enabled=false; foreach(var b in buttons)b.Enabled=false;
+        Say(L("开始：","Starting: ")+label);
         try{
             var info=new ProcessStartInfo(exe,Args(values)){WorkingDirectory=home,UseShellExecute=false,
                 CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
@@ -278,25 +352,47 @@ sealed partial class Toolbox : Form {
                     p.WaitForExit();return p.ExitCode;
                 }
             });
-            Say(result==0?"已完成："+label:"未完成："+label+"（退出码 "+result+"）");
-        }catch(Exception ex){Say("未完成："+ex.Message);}
-        finally{busy=false;foreach(var b in buttons)b.Enabled=true;RefreshStatus();}
+            Say(result==0?L("已完成：","Completed: ")+label:L("未完成：","Not completed: ")+label+L("（退出码 "," (exit code ")+result+"）");
+        }catch(Exception ex){Say(L("未完成：","Not completed: ")+ex.Message);}
+        finally{busy=false;languageButton.Enabled=true;foreach(var b in buttons)b.Enabled=true;RefreshStatus();}
     }
     [STAThread] static int Main(string[] args){
         string root=AppDomain.CurrentDomain.BaseDirectory;
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+        bool check=Array.IndexOf(args,"--check")>=0;
+        English=ReadEnglish(root);
         foreach(var f in Required){
             if(!File.Exists(Path.Combine(root,"LARP",f))){
-                if(args.Length==1&&args[0]=="--check")return 2;
-                MessageBox.Show("请把此 EXE 放在完整便携包根目录，与 LARP 文件夹并排。\n缺少："+f,"LARP 便携工具箱");return 2;
+                if(check)return 2;
+                MessageBox.Show(L("请把此 EXE 放在完整便携包根目录，与 LARP 文件夹并排。\n缺少：","Place this EXE in the portable package root, beside the LARP folder.\nMissing: ")+f,L("LARP 便携工具箱","LARP Portable Toolbox"));return 2;
             }
         }
-        using(var app=new Toolbox(root)){
-            if(args.Length==1&&args[0]=="--check"){
-                if(!CustomCheck()||app.buttons.Count!=13||!app.buttons[10].Text.StartsWith("使用说明 / 字幕下载")||!app.buttons[12].Text.StartsWith("安装豪华版补丁")||Quote(@"C:\a b\")!="\"C:\\a b\\\\\""||Quote("&%路径")!="\"&%路径\"")return 3;
-                return 0;
+        if(check){
+            foreach(bool english in new[]{false,true}){
+                English=english;
+                using(var app=new Toolbox(root)){
+                    if(!CustomCheck() || KeyLabelsEn.Length!=KeysSpec.Length || app.buttons.Count!=14
+                        || !app.buttons[10].Text.StartsWith(L("使用说明 / 字幕说明","Guide / Subtitles"))
+                        || !app.buttons[13].Text.StartsWith(L("Ghost 修改器","Ghost trainer"))
+                        || !app.buttons[12].Text.StartsWith(L("安装豪华版补丁","Install deluxe patch"))
+                        || !app.buttons[11].Text.StartsWith(L("补运行库 DLL","Repair runtime DLLs"))
+                        || !app.buttons[7].Text.StartsWith(L("导入迁移包","Import migration ZIP"))
+                        || !app.buttons[9].Text.StartsWith(L("安装字幕包","Install subtitles"))
+                        || app.languageButton.Text!=(english?"简体中文":"English")
+                        || !File.Exists(Path.Combine(root,"使用说明.txt")) || !EnglishGuide.Contains("SUBTITLES")
+                        ||Quote(@"C:\a b\")!="\"C:\\a b\\\\\""||Quote("&%路径")!="\"&%路径\"")return 3;
+                }
             }
-                        Application.Run(app);
+            return 0;
+        }
+        string oldLog=null;
+        while(true){
+            using(var app=new Toolbox(root)){
+                if(oldLog!=null){app.log.Text=oldLog;app.log.SelectionStart=app.log.TextLength;app.log.ScrollToCaret();}
+                Application.Run(app);
+                if(!app.switchRequested)break;
+                oldLog=app.retainedLog; English=!English;
+            }
         }
         return 0;
     }

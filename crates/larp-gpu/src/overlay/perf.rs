@@ -51,6 +51,7 @@ pub fn toggle() {
 /// frame generation's own with them).
 static PRESENTS: AtomicU64 = AtomicU64::new(0);
 
+/// The same cumulative swap-chain present count used by the F9 panel.
 pub(crate) fn present_count() -> u64 {
     PRESENTS.load(Ordering::Relaxed)
 }
@@ -288,13 +289,13 @@ mod sampler {
 
     impl Sampler {
         fn panel(&self) -> Panel {
-            // The title's frames: the last second's rate, large, and its
-            // frame time; after the rate, in brackets, what the swap chain
-            // was given while frame generation runs.
+            // Base rate in the heading, with the measured FG submission rate
+            // on a separately labelled line (never a nominal multiplier).
             let each = crate::dlssfg::generated_each();
             let shown = match (self.presents.front(), self.presents.back()) {
                 (Some(&(t0, c0)), Some(&(t1, c1))) if each > 0 && t1 > t0 => {
-                    Some((c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64())
+                    Some(c1.saturating_sub(c0) as f64 / t1.duration_since(t0).as_secs_f64())
+                        .filter(|rate| *rate > 0.0)
                 }
                 _ => None,
             };
@@ -309,14 +310,8 @@ mod sampler {
             let mut head = Vec::new();
             if n > 0 {
                 let rate = format!("{:.0}", n as f32 * 1000.0 / sum);
-                let mut after = rate.chars().count() as u16 * 2 + 1;
+                let after = rate.chars().count() as u16 * 2 + 1;
                 head.push(span(0, rate, Tone::Heading));
-                if let Some(shown) = shown {
-                    let shown = format!("({shown:.0})");
-                    let width = shown.chars().count() as u16;
-                    head.push(span(after, shown, Tone::Rgb(GENERATED)));
-                    after += width + 1;
-                }
                 head.push(span(after, "fps", Tone::Dim));
                 head.push(right(format!("{:.1} ms", sum / n as f32), Tone::Value));
             } else {
@@ -324,6 +319,15 @@ mod sampler {
                 head.push(span(3, "fps", Tone::Dim));
             }
             let mut rows = vec![Row { band: Band::Head, spans: head }];
+            let (label, fg_value) = if larp_core::i18n::text("perf.heaps_free").chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)) {
+                ("插帧后提交", if each == 0 { "关闭" } else { "采样中" })
+            } else {
+                ("FG output", if each == 0 { "Off" } else { "Sampling" })
+            };
+            rows.push(match shown {
+                Some(rate) => line(label, format!("{rate:.1} fps"), Tone::Rgb(GENERATED)),
+                None => line(label, fg_value, Tone::Dim),
+            });
             // The frames' times, a bar each, the top of the graph the
             // longest (at least 33.3 ms, a frame at 30 fps); one more than
             // half again as long as the median is a hitch.

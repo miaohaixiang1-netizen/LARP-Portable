@@ -300,6 +300,23 @@ extern "system" fn window_proc(
     if message == wm::WM_SETFOCUS {
         detach_ime(hwnd);
     }
+    // Native shortcuts for the portable launcher: compose performance text
+    // into the swap chain, not into a separate Windows layered window.
+    if matches!(wparam, 0x70 | 0x75) && matches!(message, wm::WM_KEYDOWN | wm::WM_KEYUP) {
+        static NATIVE_HUD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *NATIVE_HUD.get_or_init(|| std::env::var("LARP_NATIVE_HUD_KEYS").as_deref() == Ok("1")) {
+            // Bit 30 is the key's previous state; do not toggle on autorepeat.
+            if message == wm::WM_KEYDOWN && lparam & (1 << 30) == 0 {
+                if wparam == 0x75 {
+                    larp_gpu::overlay::perf::toggle();
+                    tracing::debug!("LARP_NATIVE_HUD_KEY F6");
+                } else {
+                    larp_gpu::alt_enter(hwnd, wm::WM_SYSKEYDOWN, 0x0D, 1 << 29);
+                }
+            }
+            return 0;
+        }
+    }
     if larp_gpu::alt_enter(hwnd, message, wparam, lparam) {
         return 0;
     }
